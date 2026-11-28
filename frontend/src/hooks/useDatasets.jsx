@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { api } from "../services/api";
 
 const DatasetContext = createContext(null);
@@ -31,6 +31,8 @@ export function DatasetProvider({ children }) {
   const [currentId, setCurrentId] = useState(readStoredId);
   const [status, setStatus] = useState("loading"); // loading | ready | error
   const [error, setError] = useState(null);
+  const cacheRef = useRef(new Map());
+  const inflightRef = useRef(new Map());
 
   const refresh = useCallback(async () => {
     setStatus((s) => (s === "ready" ? s : "loading"));
@@ -65,15 +67,48 @@ export function DatasetProvider({ children }) {
 
   const remove = async (id) => {
     await api.deleteDataset(id);
-    const rest = datasets.filter((d) => d.id !== id);
-    setDatasets(rest);
-    if (currentId === id) select(rest[0]?.id ?? null);
+    cacheRef.current.delete(id);
+    setDatasets((list) => {
+      const rest = list.filter((d) => d.id !== id);
+      setCurrentId((curr) => {
+        const next = curr === id ? (rest[0]?.id ?? null) : curr;
+        storeId(next);
+        return next;
+      });
+      return rest;
+    });
   };
+
+  const getCachedResult = useCallback((datasetId, kind) => {
+    return cacheRef.current.get(datasetId)?.[kind];
+  }, []);
+
+  const loadResult = useCallback((datasetId, kind, { force = false } = {}) => {
+    const cached = cacheRef.current.get(datasetId)?.[kind];
+    if (!force && cached !== undefined) {
+      return Promise.resolve(cached);
+    }
+    const key = `${datasetId}:${kind}`;
+    if (!force && inflightRef.current.has(key)) {
+      return inflightRef.current.get(key);
+    }
+    const promise = api.getResult(datasetId, kind).then((data) => {
+      const existing = cacheRef.current.get(datasetId) ?? {};
+      cacheRef.current.set(datasetId, { ...existing, [kind]: data });
+      return data;
+    }).finally(() => {
+      inflightRef.current.delete(key);
+    });
+    inflightRef.current.set(key, promise);
+    return promise;
+  }, []);
 
   const current = datasets.find((d) => d.id === currentId) ?? null;
 
   return (
-    <DatasetContext.Provider value={{ datasets, current, status, error, refresh, select, added, remove }}>
+    <DatasetContext.Provider
+      value={{ datasets, current, status, error, refresh, select, added, remove, getCachedResult, loadResult }}
+    >
       {children}
     </DatasetContext.Provider>
   );

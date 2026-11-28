@@ -76,7 +76,7 @@ def _explain(status, vel, lead, stock, rop, days_left):
     )
 
 
-def inventory_report(rows, lead_times=None):
+def inventory_report(rows, lead_times=None, skus=None):
     """
     Reorder point and status for every SKU.
     `lead_times` optionally overrides the supplier lead time per category, e.g. {"Skincare": 10}.
@@ -85,8 +85,10 @@ def inventory_report(rows, lead_times=None):
     _validate_lead_times(lead_times)
 
     days = count_days(rows)
+    if skus is None:
+        skus = sku_summary(rows)
     items = []
-    for sku, s in sku_summary(rows).items():
+    for sku, s in skus.items():
         settings = CATEGORY_SETTINGS.get(s["category"], DEFAULT_SETTINGS)
         lead = lead_times.get(s["category"], settings["lead"])
         vel = round(s["qty"] / days, 3)

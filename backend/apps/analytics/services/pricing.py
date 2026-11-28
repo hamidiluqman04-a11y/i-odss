@@ -186,24 +186,48 @@ def _explain(item, n_weeks):
     return text + "This is based on past sales and is not guaranteed — test the change and watch the results."
 
 
-def pricing_analysis(rows, margin=DEFAULT_MARGIN):
-    """PED estimate and a cautious price-test suggestion for every product."""
-    _check_margin(margin)
+def _sku_pricing_stats(rows):
+    """Per-SKU pricing metrics and PED regression, shared by pricing_analysis and promo_inputs."""
     first_day = min(r["date"] for r in rows)
     days = count_days(rows)
-    items = []
+    stats = []
     for sku, sku_rows in _sku_groups(rows).items():
         weekly = _weekly_price_and_units(sku_rows, first_day, days // 7)
         status, est = estimate_ped(weekly)
         current_price, weekly_units = _baseline(sku_rows, days)
         prices = [r["price"] for r in sku_rows]
-        item = {
+        stats.append({
             "sku": sku,
             "product": sku_rows[-1]["product"],
             "category": sku_rows[-1]["category"],
+            "current_price": current_price,
+            "price_min": min(prices),
+            "price_max": max(prices),
+            "weekly_units": weekly_units,
+            "weekly": weekly,
+            "status": status,
+            "est": est,
+        })
+    return stats
+
+
+def pricing_analysis(rows, margin=DEFAULT_MARGIN, _stats=None):
+    """PED estimate and a cautious price-test suggestion for every product."""
+    _check_margin(margin)
+    stats = _stats if _stats is not None else _sku_pricing_stats(rows)
+    items = []
+    for s in stats:
+        sku = s["sku"]
+        weekly = s["weekly"]
+        status, est = s["status"], s["est"]
+        current_price, weekly_units = s["current_price"], s["weekly_units"]
+        item = {
+            "sku": sku,
+            "product": s["product"],
+            "category": s["category"],
             "current_price": round(current_price, 2),
-            "price_min": round(min(prices), 2),
-            "price_max": round(max(prices), 2),
+            "price_min": round(s["price_min"], 2),
+            "price_max": round(s["price_max"], 2),
             "weeks_with_sales": len(weekly),
             "status": status,
             "ped": None, "ped_ci_low": None, "ped_ci_high": None,
@@ -251,25 +275,23 @@ def pricing_analysis(rows, margin=DEFAULT_MARGIN):
     }
 
 
-def promo_inputs(rows):
+def promo_inputs(rows, _stats=None):
     """
     The per-product summary the promo simulator needs: current price, average
     weekly units and the PED estimate. Saving this (instead of the raw rows)
     lets promotions be simulated later without keeping the uploaded file.
     """
-    first_day = min(r["date"] for r in rows)
-    days = count_days(rows)
+    stats = _stats if _stats is not None else _sku_pricing_stats(rows)
     inputs = {}
-    for sku, sku_rows in _sku_groups(rows).items():
-        current_price, weekly_units = _baseline(sku_rows, days)
-        status, est = estimate_ped(_weekly_price_and_units(sku_rows, first_day, days // 7))
-        inputs[sku] = {
-            "product": sku_rows[-1]["product"],
-            "current_price": current_price,
-            "price_min": min(r["price"] for r in sku_rows),   # lowest price ever charged
-            "price_max": max(r["price"] for r in sku_rows),
-            "weekly_units": weekly_units,
-            "ped_status": status,
+    for s in stats:
+        est = s["est"]
+        inputs[s["sku"]] = {
+            "product": s["product"],
+            "current_price": s["current_price"],
+            "price_min": s["price_min"],   # lowest price ever charged
+            "price_max": s["price_max"],
+            "weekly_units": s["weekly_units"],
+            "ped_status": s["status"],
             "ped": est["ped"] if est else None,
             "reliability": est["reliability"] if est else None,
         }

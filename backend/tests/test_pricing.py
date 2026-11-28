@@ -274,3 +274,27 @@ def test_promo_rejects_invalid_discount(bad):
 def test_promo_unknown_sku():
     with pytest.raises(LookupError):
         simulate_promo(make_rows([10] * 12, lambda p: 20), "NOPE", 10)
+
+
+def test_run_analysis_fits_ped_only_once_per_sku(monkeypatch):
+    from apps.analytics.services import pipeline, pricing
+
+    calls = 0
+    real_estimate = pricing.estimate_ped
+
+    def counted_estimate(weekly):
+        nonlocal calls
+        calls += 1
+        return real_estimate(weekly)
+
+    monkeypatch.setattr(pricing, "estimate_ped", counted_estimate)
+    rows = [
+        {**r, "region": "KL", "rating": None, "returns": None, "stock": None}
+        for r in (
+            make_rows(PRICES_12_WEEKS, constant_elasticity(-1.5), sku="A")
+            + make_rows(PRICES_12_WEEKS, constant_elasticity(-0.8), sku="B")
+        )
+    ]
+    out = pipeline.run_analysis(rows)
+    assert calls == 2
+    assert set(out["promo_inputs"]) == {"A", "B"}

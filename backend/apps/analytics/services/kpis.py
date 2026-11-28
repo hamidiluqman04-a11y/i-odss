@@ -13,13 +13,11 @@ def sku_summary(rows):
     skus = {}
     for r in sorted(rows, key=lambda r: r["date"]):
         s = skus.setdefault(r["sku"], {
-            "qty": 0, "revenue": 0.0, "orders": set(), "prices": [],
+            "qty": 0, "revenue": 0.0,
             "ratings": [], "returns": 0, "has_returns": False, "stock": None,
         })
         s["qty"] += r["qty"]
         s["revenue"] += r["qty"] * r["price"]
-        s["orders"].add(r["order_id"])
-        s["prices"].append(r["price"])
         s["category"] = r["category"]
         s["product"] = r["product"]
         if r["rating"] is not None:
@@ -74,8 +72,9 @@ def weekly_sales(rows):
     return [{"week": f"Wk {w}", "units": weeks[w]} for w in range(1, max(weeks) + 1)]
 
 
-def top_products(rows, limit=6):
-    skus = sku_summary(rows)
+def top_products(rows, limit=6, skus=None):
+    if skus is None:
+        skus = sku_summary(rows)
     ranked = sorted(
         ({"sku": k, "name": v["product"], "revenue": round(v["revenue"], 2)} for k, v in skus.items()),
         key=lambda x: x["revenue"], reverse=True,

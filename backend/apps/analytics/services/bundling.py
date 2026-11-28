@@ -39,13 +39,26 @@ def build_baskets(rows):
 
 
 def _basket_table(baskets):
-    """True/False table: one row per order, one column per SKU (what FP-Growth expects)."""
-    skus = sorted({s for b in baskets.values() for s in b})
+    """
+    True/False table: one row per order, one column per candidate SKU (what FP-Growth expects).
+    SKUs appearing in fewer than MIN_ORDERS_TOGETHER multi-item orders cannot form a frequent
+    pair and are excluded up front to keep the matrix small.
+    """
+    multi_counts = {}
+    for b in baskets.values():
+        if len(b) > 1:
+            for s in b:
+                multi_counts[s] = multi_counts.get(s, 0) + 1
+    skus = sorted(s for s, count in multi_counts.items() if count >= MIN_ORDERS_TOGETHER)
+    if len(skus) < 2:
+        return pd.DataFrame()
     return pd.DataFrame([[s in b for s in skus] for b in baskets.values()], columns=skus)
 
 
 def _frequent_pairs(table, total_orders):
     """Run FP-Growth and turn the rules into one row per product pair."""
+    if table.shape[1] < 2:
+        return []
     min_support = MIN_ORDERS_TOGETHER / total_orders
     itemsets = fpgrowth(table, min_support=min_support, use_colnames=True, max_len=2)
     if itemsets.empty or not (itemsets["itemsets"].apply(len) == 2).any():

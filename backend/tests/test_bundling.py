@@ -162,3 +162,14 @@ def test_pairs_sorted_by_lift_and_limited_to_eight():
 def test_same_input_same_output():
     rows = rows_from_orders(HAND_CHECKED)
     assert bundle_recommendations(rows) == bundle_recommendations(rows)
+
+
+def test_basket_table_prunes_infrequent_skus():
+    from apps.analytics.services.bundling import _basket_table
+
+    orders = [["A", "B"], ["A", "B"], ["C", "D"], ["E"], ["E"], ["F"]]
+    table = _basket_table(build_baskets(rows_from_orders(orders)))
+    # Only A and B appear in >= 2 multi-item orders; C, D (only 1 multi-item order)
+    # and E, F (only single-item orders) are excluded from the matrix.
+    assert list(table.columns) == ["A", "B"]
+    assert len(table) == 6

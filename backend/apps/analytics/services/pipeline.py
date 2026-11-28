@@ -10,8 +10,8 @@ import math
 from .bundling import bundle_recommendations
 from .forecasting import forecast_demand
 from .inventory import inventory_report
-from .kpis import category_breakdown, dashboard_metrics, regional_breakdown, top_products, weekly_sales
-from .pricing import DEFAULT_MARGIN, pricing_analysis, promo_inputs
+from .kpis import category_breakdown, dashboard_metrics, regional_breakdown, sku_summary, top_products, weekly_sales
+from .pricing import DEFAULT_MARGIN, _sku_pricing_stats, pricing_analysis, promo_inputs
 
 
 def json_safe(value):
@@ -30,18 +30,20 @@ def json_safe(value):
 
 def run_analysis(rows, margin=DEFAULT_MARGIN, lead_times=None):
     """Returns {result kind: JSON-ready data} for every analysis."""
-    inventory = inventory_report(rows, lead_times)
+    skus = sku_summary(rows)
+    inventory = inventory_report(rows, lead_times, skus=skus)
+    pricing_stats = _sku_pricing_stats(rows)
     return json_safe({
         "dashboard": {
             "metrics":      dashboard_metrics(rows, inventory),
             "weekly_sales": weekly_sales(rows),
-            "top_products": top_products(rows),
+            "top_products": top_products(rows, skus=skus),
             "categories":   category_breakdown(rows),
             "regions":      regional_breakdown(rows),
         },
         "inventory":    inventory,
         "forecast":     forecast_demand(rows),
         "bundles":      bundle_recommendations(rows, margin),
-        "pricing":      pricing_analysis(rows, margin),
-        "promo_inputs": promo_inputs(rows),
+        "pricing":      pricing_analysis(rows, margin, _stats=pricing_stats),
+        "promo_inputs": promo_inputs(rows, _stats=pricing_stats),
     })

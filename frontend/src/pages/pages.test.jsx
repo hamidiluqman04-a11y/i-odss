@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AuthProvider } from "../hooks/useAuth";
 import { CurrencyProvider } from "../hooks/useCurrency";
 import { DatasetProvider } from "../hooks/useDatasets";
+import { useResult } from "../hooks/useResult";
 import { api, ApiError } from "../services/api";
 import { Dashboard } from "./DashboardPage";
 import LoginPage from "./LoginPage";
@@ -206,5 +207,34 @@ describe("Dashboard", () => {
   it("shows region revenue share", async () => {
     renderWithProviders(<Dashboard data={DASHBOARD} />);
     expect(await screen.findByRole("cell", { name: "38.9%" })).toBeInTheDocument();
+  });
+});
+
+// ── Result caching ─────────────────────────────────────────────────────
+
+describe("useResult cache", () => {
+  function Probe({ kind, testId }) {
+    const { data } = useResult(kind);
+    return <div data-testid={testId}>{data ? data.label : "loading"}</div>;
+  }
+
+  it("reuses cached results without fetching the same dataset analysis twice", async () => {
+    api.listDatasets.mockResolvedValue({
+      datasets: [{ id: 1, original_filename: "a.csv", row_count: 10, sku_count: 2,
+        date_start: "2025-01-01", date_end: "2025-01-10", created_at: "2025-01-11T00:00:00Z" }],
+    });
+    api.getResult.mockResolvedValue({ label: "cached-ok" });
+
+    renderWithProviders(
+      <>
+        <Probe kind="inventory" testId="first" />
+        <Probe kind="inventory" testId="second" />
+      </>,
+      { datasets: true },
+    );
+
+    await waitFor(() => expect(screen.getByTestId("first")).toHaveTextContent("cached-ok"));
+    expect(screen.getByTestId("second")).toHaveTextContent("cached-ok");
+    expect(api.getResult).toHaveBeenCalledTimes(1);
   });
 });
