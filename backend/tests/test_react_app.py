@@ -30,3 +30,13 @@ def test_missing_static_assets_are_not_answered_with_index_html(client, tmp_path
     with override_settings(FRONTEND_DIST=tmp_path):
         assert client.get("/assets/missing.js").status_code == 404
         assert client.get("/samples/missing.csv").status_code == 404
+
+
+def test_bundled_frontend_dist_serves_root_and_assets(client):
+    from django.conf import settings
+
+    assert (settings.FRONTEND_DIST / "index.html").is_file()
+    r = client.get("/")
+    assert r.status_code == 200
+    assert r["Content-Type"] == "text/html"
+    assert b'id="root"' in b"".join(r.streaming_content)

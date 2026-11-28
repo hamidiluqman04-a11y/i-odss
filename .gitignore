@@ -25,6 +25,7 @@ frontend/dist/
 !legacy/frontend/static/samples/*.csv
 !**/tests/fixtures/*.csv
 !frontend/public/samples/*.csv
+!backend/frontend_dist/samples/*.csv
 
 # Playwright MCP screenshots and logs
 .playwright-mcp/

@@ -225,13 +225,15 @@ STATIC_URL = "static/"
 STATIC_ROOT = BASE_DIR / "staticfiles"     # filled by `collectstatic` (Django admin CSS/JS)
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
-# The built React app (`npm run build` → frontend/dist). When it exists, Django serves
-# it at "/" so the website and /api share one address (login cookies just work).
-# In development it does not exist and the Vite dev server is used instead.
-FRONTEND_DIST = Path(env("FRONTEND_DIST", str(BASE_DIR.parent / "frontend" / "dist")))
+# The built React app (`frontend/dist` in Docker/local builds, or `backend/frontend_dist`
+# when deployed from the backend root on Vercel). WhiteNoise serves /assets and /samples,
+# while `config.views.react_app` serves `index.html` for "/" and client-side routes.
+_default_dist = BASE_DIR.parent / "frontend" / "dist"
+if not _default_dist.is_dir():
+    _default_dist = BASE_DIR / "frontend_dist"
+FRONTEND_DIST = Path(env("FRONTEND_DIST", str(_default_dist)))
 if FRONTEND_DIST.is_dir():
     WHITENOISE_ROOT = FRONTEND_DIST
-    WHITENOISE_INDEX_FILE = True
 
 # Errors go to the console, which is where hosting platforms (e.g. Render) collect logs.
 LOGGING = {
