@@ -187,11 +187,11 @@ def forecast_demand(rows, sku=None):
             raise ValueError(f"SKU '{sku}' not found in the uploaded data.")
 
     daily = daily_series(rows)
-    gaps = find_gaps(daily)
     total_days = len(daily)
     complete_weeks = total_days // 7
     excluded_days = total_days - complete_weeks * 7
     daily = daily.iloc[: complete_weeks * 7]
+    gaps = find_gaps(daily)
     notes = []
     if excluded_days:
         notes.append(f"The last {excluded_days} day(s) do not make a full week and were left out.")

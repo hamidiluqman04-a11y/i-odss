@@ -96,7 +96,7 @@ function AccountMenu() {
   const navigate = useNavigate();
   const ref = useRef(null);
   const [loggingOut, setLoggingOut] = useState(false);
-  const name = user.name || user.email;
+  const name = user.name || user.email || "Account";
 
   useEffect(() => {
     const close = (e) => {

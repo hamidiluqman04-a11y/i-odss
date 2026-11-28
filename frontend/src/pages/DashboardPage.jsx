@@ -99,7 +99,7 @@ export function Dashboard({ data }) {
                   <td>{r.region}</td>
                   <td className="num">{formatNumber(r.orders)}</td>
                   <td className="num">{money(r.revenue)}</td>
-                  <td className="num">{formatNumber((r.revenue / m.revenue) * 100, 1)}%</td>
+                  <td className="num">{m.revenue ? `${formatNumber((r.revenue / m.revenue) * 100, 1)}%` : "—"}</td>
                 </tr>
               ))}
             </tbody>

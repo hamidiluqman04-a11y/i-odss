@@ -141,6 +141,22 @@ def test_stock_column_is_read_and_bad_values_ignored():
     assert "ignored" in parsed.warnings[0]
 
 
+def test_month_first_dates_are_detected_consistently_across_column():
+    parsed = parse_text(HEADER + "O1,01/05/2025,A,1,10\nO2,01/15/2025,A,1,10\n")
+    assert [r["date"] for r in parsed.rows] == [datetime.date(2025, 1, 5), datetime.date(2025, 1, 15)]
+
+
+def test_currency_symbols_in_price_are_accepted():
+    parsed = parse_text(
+        HEADER
+        + 'O1,2025-01-01,A,1,"RM 45.50"\n'
+        + 'O2,2025-01-02,A,1,"$1,200.00"\n'
+        + 'O3,2025-01-03,A,1,"MYR 19.90"\n'
+        + 'O4,2025-01-04,A,1,"S$ 25"\n'
+    )
+    assert [r["price"] for r in parsed.rows] == [45.5, 1200.0, 19.9, 25.0]
+
+
 # ── Same results as legacy on the real sample files ───────────────────────
 
 def test_samples_match_legacy_upload_summary(sample):

@@ -9,5 +9,5 @@ urlpatterns = [
     path("api/auth/", include("apps.accounts.urls")),
     path("api/datasets/", include("apps.datasets.urls")),
     # Every other address (/, /forecast, /pricing, ...) belongs to the React app.
-    re_path(r"^(?!api/|admin/|static/).*$", views.react_app, name="react-app"),
+    re_path(r"^(?!api/|admin/|static/|assets/|samples/).*$", views.react_app, name="react-app"),
 ]

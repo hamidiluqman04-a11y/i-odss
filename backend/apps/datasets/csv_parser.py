@@ -26,6 +26,7 @@ upload_csv). Behaviour is the same except for these deliberate fixes:
 import csv
 import io
 import math
+import re
 from dataclasses import dataclass, field
 from datetime import datetime
 
@@ -71,6 +72,8 @@ DATE_FORMATS = (
 )
 
 ENCODINGS = ("utf-8-sig", "utf-8", "latin-1", "cp1252")
+
+_CURRENCY_RE = re.compile(r"^(?:RM|MYR|RP|IDR|SGD|S\$|USD|US\$|\$|₱|PHP|฿|THB)\s*", re.IGNORECASE)
 
 
 class CSVValidationError(Exception):
@@ -135,8 +138,26 @@ def _cell(row, header):
     return (row.get(header) or "").strip()
 
 
-def _parse_date(text):
+def _detect_date_formats(raw_rows, date_header):
+    """Order DATE_FORMATS so the format matching the most rows (e.g. MM/DD vs DD/MM) comes first."""
+    texts = [t for raw in raw_rows if (t := _cell(raw, date_header))]
+    if not texts:
+        return DATE_FORMATS
+    counts = {}
     for fmt in DATE_FORMATS:
+        matched = 0
+        for text in texts:
+            try:
+                datetime.strptime(text[:19], fmt)
+                matched += 1
+            except ValueError:
+                continue
+        counts[fmt] = matched
+    return tuple(sorted(DATE_FORMATS, key=lambda f: -counts[f]))
+
+
+def _parse_date(text, formats=DATE_FORMATS):
+    for fmt in formats:
         try:
             return datetime.strptime(text[:19], fmt).date()
         except ValueError:
@@ -166,7 +187,8 @@ def detect_delimiter(text):
 
 
 def parse_price(text, decimal_comma=False):
-    """'1,250.50' -> 1250.5; with decimal_comma=True, '1.250,50' -> 1250.5."""
+    """'RM 1,250.50' -> 1250.5; with decimal_comma=True, '1.250,50' -> 1250.5."""
+    text = _CURRENCY_RE.sub("", text.strip())
     if decimal_comma:
         text = text.replace(".", "").replace(",", ".")
     else:
@@ -179,8 +201,10 @@ def parse_rows(raw_rows, mapping, decimal_comma=False):
     Validate each row. Returns (clean_rows, error_messages, skipped_row_count).
     Bad rows are skipped; each problem is reported with its row number.
     """
+    raw_rows = list(raw_rows)
     clean, errors, skipped = [], [], 0
     h = mapping.get
+    date_formats = _detect_date_formats(raw_rows, h("date"))
 
     for line_no, raw in enumerate(raw_rows, start=2):  # line 1 is the header
         row_errors = []
@@ -194,7 +218,7 @@ def parse_rows(raw_rows, mapping, decimal_comma=False):
         if not raw_date:
             row_errors.append(f"Row {line_no}: '{h('date')}' is empty")
         else:
-            order_date = _parse_date(raw_date)
+            order_date = _parse_date(raw_date, date_formats)
             if order_date is None:
                 row_errors.append(
                     f"Row {line_no}: '{h('date')}' has unrecognised date format "

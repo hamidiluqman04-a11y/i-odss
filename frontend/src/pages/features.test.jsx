@@ -240,6 +240,25 @@ describe("Pricing", () => {
     await userEvent.setup().click(screen.getByRole("button", { name: "Simulate" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("is not in this dataset");
   });
+
+  it("resets the promotion simulator when switching datasets", async () => {
+    api.simulatePromo.mockResolvedValue({
+      original_price: 10, discounted_price: 9, break_even_volume_increase_pct: 33.3, volume_change_pct: null,
+      projection: null, plain_explain: "Old dataset simulation result.",
+    });
+    const { rerender } = show(<Pricing data={PRICING} datasetId={1} />);
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "Simulate" }));
+    expect(await screen.findByText("Old dataset simulation result.")).toBeInTheDocument();
+
+    const otherItem = { ...FIXED_PRICE, sku: "SKU-999", product: "USB Hub" };
+    const otherPricing = { items: [otherItem], margin_assumption: 0.25, estimated_count: 0, min_weeks_with_sales: 6 };
+    rerender(<CurrencyProvider><Pricing data={otherPricing} datasetId={2} /></CurrencyProvider>);
+
+    expect(screen.queryByText("Old dataset simulation result.")).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Product")).toHaveValue("SKU-999");
+    expect(screen.getByLabelText("Gross margin (%)")).toHaveValue(25);
+  });
 });
 
 // ── Inventory ──────────────────────────────────────────────────────────

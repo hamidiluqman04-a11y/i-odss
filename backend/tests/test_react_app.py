@@ -23,3 +23,10 @@ def test_api_addresses_are_never_answered_with_the_react_app(client, tmp_path, d
 def test_without_a_build_page_addresses_are_404(client, tmp_path):
     with override_settings(FRONTEND_DIST=tmp_path / "missing"):
         assert client.get("/forecast").status_code == 404
+
+
+def test_missing_static_assets_are_not_answered_with_index_html(client, tmp_path):
+    (tmp_path / "index.html").write_text("<!doctype html>", encoding="utf-8")
+    with override_settings(FRONTEND_DIST=tmp_path):
+        assert client.get("/assets/missing.js").status_code == 404
+        assert client.get("/samples/missing.csv").status_code == 404

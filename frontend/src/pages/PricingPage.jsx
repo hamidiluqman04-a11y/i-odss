@@ -115,7 +115,7 @@ export function Pricing({ data, datasetId }) {
         </div>
       </section>
 
-      <PromoSimulator items={data.items} datasetId={datasetId} defaultMargin={data.margin_assumption} />
+      <PromoSimulator key={datasetId} items={data.items} datasetId={datasetId} defaultMargin={data.margin_assumption} />
 
       <Method hint="Price elasticity (PED) from a weekly log-log regression per product">
         <div className="tiles">

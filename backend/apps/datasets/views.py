@@ -37,7 +37,11 @@ class DatasetListView(APIView):
 
     def post(self, request):
         # Check the size before reading the body, so large files are refused clearly.
-        if int(request.META.get("CONTENT_LENGTH") or 0) > settings.FILE_UPLOAD_MAX_MEMORY_SIZE:
+        try:
+            content_length = int(request.META.get("CONTENT_LENGTH") or 0)
+        except (ValueError, TypeError):
+            content_length = 0
+        if content_length > settings.FILE_UPLOAD_MAX_MEMORY_SIZE:
             limit_mb = settings.FILE_UPLOAD_MAX_MEMORY_SIZE // (1024 * 1024)
             return error_response(
                 status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, "file_too_large",

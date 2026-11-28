@@ -264,3 +264,13 @@ def test_wrong_method_is_405(api, dataset_id):
     r = api.put(f"/api/datasets/{dataset_id}/forecast/")
     assert r.status_code == 405
     assert r.json()["error"]["type"] == "method_not_allowed"
+
+
+def test_malformed_content_length_does_not_crash(api):
+    r = api.post(
+        "/api/datasets/",
+        {"file": csv_file("data_beauty.csv")},
+        CONTENT_LENGTH="invalid",
+    )
+    assert r.status_code == 400
+    assert r.json()["error"]["type"] != "server_error"
