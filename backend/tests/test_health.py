@@ -22,3 +22,18 @@ def test_health_reports_503_without_leaking_details(client):
 
 def test_health_rejects_post(client):
     assert client.post("/api/health/").status_code == 405
+
+
+def test_database_url_parser_supports_neon_sslmode():
+    from config.settings import _database_from_url
+
+    cfg = _database_from_url("postgresql://user:p%40ss@ep-cool.aws.neon.tech:5432/neondb?sslmode=require")
+    assert cfg == {
+        "ENGINE": "django.db.backends.postgresql",
+        "NAME": "neondb",
+        "USER": "user",
+        "PASSWORD": "p@ss",
+        "HOST": "ep-cool.aws.neon.tech",
+        "PORT": "5432",
+        "OPTIONS": {"sslmode": "require"},
+    }
