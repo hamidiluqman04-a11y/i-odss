@@ -211,6 +211,33 @@ def _sku_pricing_stats(rows):
     return stats
 
 
+def _apply_recommendation(item, weekly_units, current_price, margin):
+    """Set recommendation, test_price, projection, assumption, and plain_explain on an item dict."""
+    item["recommendation"] = "no_recommendation"
+    item["test_change_pct"] = 0
+    item["test_price"] = None
+    item["projection"] = None
+    item["assumption"] = None
+    item["margin_assumption"] = margin
+    if item["status"] == "estimated" and item["reliability"] == "strong" and item["ped"] is not None and item["ped"] < 0:
+        options = {
+            change: project(weekly_units, current_price, item["ped"], margin, change)
+            for change in (TEST_CHANGE, -TEST_CHANGE)
+        }
+        best = max(options, key=lambda c: options[c]["weekly_profit_new"])
+        if options[best]["weekly_profit_new"] > options[best]["weekly_profit_now"]:
+            item["recommendation"] = "test_increase" if best > 0 else "test_decrease"
+            item["test_change_pct"] = round(best * 100)
+            item["test_price"] = round(current_price * (1 + best), 2)
+            item["projection"] = options[best]
+        else:
+            item["recommendation"] = "hold"
+            item["projection"] = project(weekly_units, current_price, item["ped"], margin, 0.0)
+        item["assumption"] = CONSTANT_ELASTICITY_NOTE
+    item["plain_explain"] = _explain(item, item["weeks_with_sales"])
+    return item
+
+
 def pricing_analysis(rows, margin=DEFAULT_MARGIN, _stats=None):
     """PED estimate and a cautious price-test suggestion for every product."""
     _check_margin(margin)
@@ -240,24 +267,7 @@ def pricing_analysis(rows, margin=DEFAULT_MARGIN, _stats=None):
         }
         if est:
             item.update(est)
-            if est["reliability"] == "strong" and est["ped"] < 0:
-                options = {
-                    change: project(weekly_units, current_price, est["ped"], margin, change)
-                    for change in (TEST_CHANGE, -TEST_CHANGE)
-                }
-                best = max(options, key=lambda c: options[c]["weekly_profit_new"])
-                if options[best]["weekly_profit_new"] > options[best]["weekly_profit_now"]:
-                    item["recommendation"] = "test_increase" if best > 0 else "test_decrease"
-                    item["test_change_pct"] = round(best * 100)
-                    item["test_price"] = round(current_price * (1 + best), 2)
-                    item["projection"] = options[best]
-                else:
-                    item["recommendation"] = "hold"
-                    item["projection"] = project(weekly_units, current_price, est["ped"], margin, 0.0)
-                item["assumption"] = CONSTANT_ELASTICITY_NOTE
-            # Weak evidence (p >= 0.05) or sales rising with price: the "no_recommendation"
-            # defaults above stay — no projection, no test price, nothing to act on.
-        item["plain_explain"] = _explain(item, len(weekly))
+        _apply_recommendation(item, weekly_units, current_price, margin)
         item["xai"] = (
             f"Weekly log-log OLS over {len(weekly)} weeks: ln(units) = a + PED·ln(price). "
             + (f"PED={item['ped']} (95% CI {item['ped_ci_low']} to {item['ped_ci_high']}), "
@@ -273,6 +283,22 @@ def pricing_analysis(rows, margin=DEFAULT_MARGIN, _stats=None):
         "estimated_count": sum(1 for i in items if i["status"] == "estimated"),
         "min_weeks_with_sales": MIN_WEEKS_WITH_SALES,
     }
+
+
+def recalculate_pricing(saved_pricing, saved_promo_inputs, margin):
+    """Recalculate price-test recommendations from saved pricing and promo_inputs at a new margin."""
+    _check_margin(margin)
+    items = []
+    for saved in saved_pricing["items"]:
+        item = dict(saved)
+        inp = (saved_promo_inputs or {}).get(item["sku"], {})
+        current_price = inp.get("current_price", item["current_price"])
+        weekly_units = inp.get("weekly_units", 0.0)
+        _apply_recommendation(item, weekly_units, current_price, margin)
+        items.append(item)
+    order = {"test_increase": 0, "test_decrease": 0, "hold": 1, "no_recommendation": 2}
+    items.sort(key=lambda i: (order[i["recommendation"]], i["sku"]))
+    return {**saved_pricing, "items": items, "margin_assumption": margin}
 
 
 def promo_inputs(rows, _stats=None):

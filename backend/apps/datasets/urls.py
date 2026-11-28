@@ -14,4 +14,5 @@ urlpatterns = [
     path("<int:pk>/bundles/", views.ResultView.as_view(kind=Kind.BUNDLES), name="dataset-bundles"),
     path("<int:pk>/pricing/", views.ResultView.as_view(kind=Kind.PRICING), name="dataset-pricing"),
     path("<int:pk>/promo-simulation/", views.PromoSimulationView.as_view(), name="dataset-promo"),
+    path("<int:pk>/settings/", views.DatasetSettingsView.as_view(), name="dataset-settings"),
 ]

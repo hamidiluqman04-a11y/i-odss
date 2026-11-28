@@ -225,3 +225,13 @@ def test_short_quiet_spells_are_not_flagged():
     assert result["summary"]["gaps"] == []
     assert result["summary"]["zero_sales_days"] == 6
     assert not any("missing data" in n for n in result["notes"])
+
+
+def test_forecast_by_sku_returns_aligned_top_sku_forecasts():
+    rows = make_rows(pattern_days(8), sku="A") + make_rows([2] * 56, sku="B")
+    top = [{"sku": "A", "name": "Product A", "revenue": 500}, {"sku": "B", "name": "Product B", "revenue": 100}]
+    by_sku = forecasting.forecast_by_sku(rows, top, max_skus=2)
+    assert [item["sku"] for item in by_sku] == ["A", "B"]
+    assert by_sku[0]["summary"]["n_weeks"] == 8
+    assert len(by_sku[0]["series"]) == 12
+    assert by_sku[0]["model_type"] == "moving_average"

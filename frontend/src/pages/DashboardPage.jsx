@@ -215,6 +215,10 @@ function NextSteps() {
       <div className="next-steps-head">
         <h2 id="next-steps-title">What to do next</h2>
         <p className="small secondary">Estimates to test, not guarantees.</p>
+        <span className="spacer" />
+        <button type="button" className="btn btn-secondary btn-small no-print" onClick={() => window.print()}>
+          Print / Save PDF
+        </button>
       </div>
       <div className="next-grid">
         {STEPS.map((s) => <NextCard key={s.kind} step={s} />)}

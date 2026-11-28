@@ -17,7 +17,7 @@ vi.mock("../services/api", async (importOriginal) => {
     ...real,
     api: {
       csrf: vi.fn(), me: vi.fn(), login: vi.fn(), register: vi.fn(), logout: vi.fn(),
-      listDatasets: vi.fn(), uploadDataset: vi.fn(), deleteDataset: vi.fn(), getResult: vi.fn(),
+      listDatasets: vi.fn(), uploadDataset: vi.fn(), updateSettings: vi.fn(), deleteDataset: vi.fn(), getResult: vi.fn(),
     },
   };
 });
@@ -152,6 +152,33 @@ describe("UploadPage", () => {
     await user.click(screen.getByRole("button", { name: "Delete dataset", hidden: true }));
     expect(api.deleteDataset).toHaveBeenCalledWith(3);
     await waitFor(() => expect(screen.queryByText("old.csv")).not.toBeInTheDocument());
+  });
+
+  it("loads and analyses a demo sample file in one click", async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      blob: () => Promise.resolve(new Blob(["OrderID,Date,SKU,Quantity,UnitPrice\nO1,2025-01-01,A,1,10\n"], { type: "text/csv" })),
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    api.uploadDataset.mockResolvedValue({
+      dataset: {
+        id: 9, original_filename: "data_bundling_test.csv", row_count: 1, skipped_row_count: 0, sku_count: 1,
+        date_start: "2025-01-01", date_end: "2025-01-01", column_mapping: { qty: "Quantity" },
+        created_at: "2025-01-02T00:00:00Z",
+      },
+      warnings: [],
+      warning_count: 0,
+    });
+
+    renderWithProviders(<UploadPage />, { datasets: true });
+    const user = userEvent.setup();
+    const buttons = await screen.findAllByRole("button", { name: "Load & analyse" });
+    await user.click(buttons[0]);
+
+    expect(fetchMock).toHaveBeenCalledWith("/samples/data_bundling_test.csv");
+    expect(await screen.findByText(/Upload complete/)).toBeInTheDocument();
+    expect(api.uploadDataset).toHaveBeenCalledTimes(1);
+    vi.unstubAllGlobals();
   });
 });
 

@@ -90,6 +90,23 @@ describe("Forecast", () => {
     expect(points[2]).toMatchObject({ actual: null, forecast: 49.7, range: [41.1, 58.6], isForecast: true });
     expect(points[0].range).toBeNull();
   });
+
+  it("switches between store-wide and per-product forecasts", async () => {
+    const skuForecast = {
+      ...FORECAST,
+      sku: "SKU-001",
+      name: "Mechanical Keyboard",
+      model: "4-week moving average",
+      model_type: "moving_average",
+      evaluation: null,
+      summary: { ...FORECAST.summary, forecast_avg_weekly: 12 },
+      plain_explain: "Keyboard expects 12 units per week.",
+    };
+    show(<Forecast data={{ ...FORECAST, by_sku: [skuForecast] }} />);
+    const user = userEvent.setup();
+    await user.selectOptions(screen.getByLabelText("Forecast for"), "SKU-001");
+    expect(screen.getByText("Keyboard expects 12 units per week.")).toBeInTheDocument();
+  });
 });
 
 // ── Bundles ────────────────────────────────────────────────────────────
@@ -259,6 +276,14 @@ describe("Pricing", () => {
     expect(screen.getByLabelText("Product")).toHaveValue("SKU-999");
     expect(screen.getByLabelText("Gross margin (%)")).toHaveValue(25);
   });
+
+  it("filters the pricing table by search query", async () => {
+    show(<Pricing data={PRICING} datasetId={1} />);
+    await userEvent.setup().type(screen.getByLabelText("Search products"), "Keyboard");
+    const table = screen.getByRole("table");
+    expect(within(table).getByText("Mechanical Keyboard")).toBeInTheDocument();
+    expect(within(table).queryByText("Mouse Pad")).not.toBeInTheDocument();
+  });
 });
 
 // ── Inventory ──────────────────────────────────────────────────────────
@@ -299,5 +324,16 @@ describe("Inventory", () => {
     await userEvent.setup().click(screen.getByRole("button", { name: "Why?" }));
     expect(screen.getByText("Your file has no stock column, so I-ODSS cannot tell.")).toBeInTheDocument();
     expect(screen.getByText(/average rating not in file/)).toBeInTheDocument();
+  });
+
+  it("filters inventory rows by search query", async () => {
+    const items = [
+      { ...ITEM, sku: "A", product: "Serum" },
+      { ...ITEM, sku: "B", product: "Cleanser" },
+    ];
+    show(<Inventory data={{ items, critical_count: 0, stock_data_available: false }} />);
+    await userEvent.setup().type(screen.getByLabelText("Search products"), "Cleanser");
+    expect(screen.getByText("Cleanser")).toBeInTheDocument();
+    expect(screen.queryByText("Serum")).not.toBeInTheDocument();
   });
 });

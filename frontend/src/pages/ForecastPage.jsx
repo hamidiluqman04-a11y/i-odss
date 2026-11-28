@@ -1,3 +1,4 @@
+import { useState } from "react";
 import ForecastChart from "../charts/ForecastChart";
 import { Answer, Method } from "../components/Answer";
 import ChartCard from "../components/ChartCard";
@@ -10,7 +11,7 @@ export default function ForecastPage() {
     <ResultPage
       kind="forecast"
       title="Demand forecast"
-      intro="How many units you are likely to sell in each of the next 4 weeks (all products together), based on your past weekly sales."
+      intro="How many units you are likely to sell in each of the next 4 weeks, based on your past weekly sales."
     >
       {(data) => <Forecast data={data} />}
     </ResultPage>
@@ -20,6 +21,8 @@ export default function ForecastPage() {
 const TREND_TEXT = { Upward: "Rising", Downward: "Falling", Stable: "About the same", Unknown: "Unknown" };
 
 export function Forecast({ data }) {
+  const [selectedSku, setSelectedSku] = useState("all");
+
   if (data.status === "insufficient_data") {
     return (
       <div className="card stack">
@@ -30,24 +33,43 @@ export function Forecast({ data }) {
     );
   }
 
-  const s = data.summary;
-  const ev = data.evaluation;
-  const forecastRows = data.series.filter((p) => p.forecast !== null);
+  const bySku = data.by_sku ?? [];
+  const active = selectedSku === "all" ? data : (bySku.find((item) => item.sku === selectedSku) ?? data);
+  const s = active.summary;
+  const ev = active.evaluation;
+  const forecastRows = active.series.filter((p) => p.forecast !== null);
   const change = s.forecast_change_pct;
 
   return (
     <>
+      {bySku.length > 0 && (
+        <div className="row no-print" style={{ justifyContent: "flex-end" }}>
+          <label htmlFor="forecast-sku" className="small"><strong>Forecast for</strong></label>
+          <select
+            id="forecast-sku"
+            className="select"
+            value={selectedSku === "all" || bySku.some((item) => item.sku === selectedSku) ? selectedSku : "all"}
+            onChange={(e) => setSelectedSku(e.target.value)}
+          >
+            <option value="all">All products together</option>
+            {bySku.map((item) => (
+              <option key={item.sku} value={item.sku}>{item.name} ({item.sku})</option>
+            ))}
+          </select>
+        </div>
+      )}
+
       <Answer headline={`Plan for about ${formatNumber(s.forecast_avg_weekly, 0)} units a week`}>
-        {data.plain_explain}
+        {active.plain_explain}
       </Answer>
 
       <div className="tiles">
         <Tile label="Expected units per week" value={formatNumber(s.forecast_avg_weekly, 0)}
-          note={`Next ${data.horizon_weeks} weeks, all products`} />
+          note={`Next ${active.horizon_weeks} weeks, ${selectedSku === "all" ? "all products" : active.name}`} />
         <Tile label="Compared with last 4 weeks" value={change === null ? "—" : `${change > 0 ? "+" : ""}${formatNumber(change, 1)}%`}
           note={TREND_TEXT[s.trend]} />
         <Tile label="Forecast accuracy (MAPE)" value={ev?.mape != null ? `${formatNumber(ev.mape, 1)}% error` : "Not measurable"}
-          note={ev ? `Tested on your last ${ev.holdout_weeks} weeks` : "Needs more history to test"} />
+          note={ev ? `Tested on your last ${ev.holdout_weeks} weeks` : selectedSku === "all" ? "Needs more history to test" : "Measured on store-wide view"} />
       </div>
 
       <ChartCard
@@ -61,9 +83,9 @@ export function Forecast({ data }) {
           { key: "lower", label: "Low (5%)", numeric: true, format: (v) => (v === null ? "—" : formatNumber(v, 1)) },
           { key: "upper", label: "High (95%)", numeric: true, format: (v) => (v === null ? "—" : formatNumber(v, 1)) },
         ]}
-        rows={data.series}
+        rows={active.series}
       >
-        <ForecastChart series={data.series} />
+        <ForecastChart series={active.series} />
       </ChartCard>
 
       <section className="card stack">
@@ -87,10 +109,10 @@ export function Forecast({ data }) {
         </div>
       </section>
 
-      <Method hint={`${data.model_type === "sarima" ? "SARIMA" : "Moving average"} on ${s.n_weeks} full weeks of history · measured accuracy`}>
-        <p className="small secondary"><strong>Model:</strong> {data.model}</p>
-        <Accuracy evaluation={ev} modelType={data.model_type} />
-        <Notes notes={data.notes} />
+      <Method hint={`${active.model_type === "sarima" ? "SARIMA" : "Moving average"} on ${s.n_weeks} full weeks of history${ev ? " · measured accuracy" : ""}`}>
+        <p className="small secondary"><strong>Model:</strong> {active.model}</p>
+        <Accuracy evaluation={ev} modelType={active.model_type} />
+        <Notes notes={active.notes} />
       </Method>
     </>
   );

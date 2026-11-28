@@ -184,3 +184,26 @@ def bundle_recommendations(rows, margin=DEFAULT_MARGIN):
     elif multi < 30:
         response["message"] = f"Based on only {multi} multi-item orders — treat these pairs as early signals."
     return response
+
+
+def recalculate_bundles(saved_bundles, margin):
+    """Recalculate bundle break-even uplifts and explanations from saved pairs at a new margin."""
+    if not 0 < margin < 1:
+        raise ValueError("Margin must be between 0 and 1 (e.g. 0.40 for 40%).")
+    if saved_bundles.get("status") != "ok" or not saved_bundles.get("pairs"):
+        return {**saved_bundles, "margin_assumption": margin}
+    updated_pairs = []
+    for p in saved_bundles["pairs"]:
+        base_pair = {
+            "sku_a": p["sku_a"],
+            "sku_b": p["sku_b"],
+            "orders_together": p["orders_together"],
+            "support": p["support"],
+            "confidence": p["confidence"],
+            "confidence_reverse": p["confidence_reverse"],
+            "lift": p["lift"],
+        }
+        names = {p["sku_a"]: p["product_a"], p["sku_b"]: p["product_b"]}
+        prices = {p["sku_a"]: p["price_a"], p["sku_b"]: p["price_b"]}
+        updated_pairs.append(_bundle_offer(base_pair, names, prices, margin))
+    return {**saved_bundles, "pairs": updated_pairs, "margin_assumption": margin}

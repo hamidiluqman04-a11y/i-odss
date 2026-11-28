@@ -76,6 +76,52 @@ def _explain(status, vel, lead, stock, rop, days_left):
     )
 
 
+def _build_inventory_item(sku, product, category, vel, lead, safety_stock, stock, revenue, total_sold, avg_rating, return_rate):
+    rop = round(vel * lead + safety_stock, 1)
+    if stock is None:
+        status, reorder_qty, days_left = "unknown", None, None
+    else:
+        if stock < rop:
+            status = "critical"
+        elif stock < rop * WARNING_MARGIN:
+            status = "warning"
+        else:
+            status = "ok"
+        reorder_qty = max(0, round(vel * lead * 2 - stock))
+        days_left = round(stock / vel, 1) if vel > 0 else None
+
+    state = (
+        "stock unknown" if status == "unknown"
+        else "BELOW ROP — reorder now." if status == "critical"
+        else "near ROP — monitor." if status == "warning"
+        else "healthy."
+    )
+    return {
+        "sku":                 sku,
+        "product":             product,
+        "category":            category,
+        "stock":               stock,
+        "stock_source":        "unknown" if stock is None else "csv",
+        "rop":                 float(rop),
+        "lead":                int(lead),
+        "velocity":            float(vel),
+        "safety_stock":        float(safety_stock),
+        "status":              status,
+        "revenue":             round(revenue, 2),
+        "total_sold":          int(total_sold),
+        "reorder_qty":         reorder_qty,
+        "avg_rating":          avg_rating,
+        "return_rate":         return_rate,
+        "days_until_stockout": days_left,
+        "plain_explain":       _explain(status, vel, lead, stock, rop, days_left),
+        "xai": (
+            f"ROP={rop}: daily demand {vel:.2f} u/day × lead {lead} days "
+            f"+ safety stock {safety_stock} units. "
+            + (f"Stock={stock} (from your file) → {state}" if stock is not None else "No stock data in file.")
+        ),
+    }
+
+
 def inventory_report(rows, lead_times=None, skus=None):
     """
     Reorder point and status for every SKU.
@@ -93,55 +139,54 @@ def inventory_report(rows, lead_times=None, skus=None):
         lead = lead_times.get(s["category"], settings["lead"])
         vel = round(s["qty"] / days, 3)
         safety_stock = round(vel * settings["safety"], 1)
-        rop = round(vel * lead + safety_stock, 1)
-        stock = s["stock"]
-
-        if stock is None:
-            status, reorder_qty, days_left = "unknown", None, None
-        else:
-            if stock < rop:
-                status = "critical"
-            elif stock < rop * WARNING_MARGIN:
-                status = "warning"
-            else:
-                status = "ok"
-            reorder_qty = max(0, round(vel * lead * 2 - stock))
-            days_left = round(stock / vel, 1) if vel > 0 else None
-
-        state = (
-            "stock unknown" if status == "unknown"
-            else "BELOW ROP — reorder now." if status == "critical"
-            else "near ROP — monitor." if status == "warning"
-            else "healthy."
-        )
-        items.append({
-            "sku":                 sku,
-            "product":             s["product"],
-            "category":            s["category"],
-            "stock":               stock,
-            "stock_source":        "unknown" if stock is None else "csv",
-            "rop":                 float(rop),
-            "lead":                int(lead),
-            "velocity":            float(vel),
-            "safety_stock":        float(safety_stock),
-            "status":              status,
-            "revenue":             round(s["revenue"], 2),
-            "total_sold":          int(s["qty"]),
-            "reorder_qty":         reorder_qty,
-            "avg_rating":          round(sum(s["ratings"]) / len(s["ratings"]), 1) if s["ratings"] else None,
-            "return_rate":         round(s["returns"] / max(s["qty"], 1) * 100, 1) if s["has_returns"] else None,
-            "days_until_stockout": days_left,
-            "plain_explain":       _explain(status, vel, lead, stock, rop, days_left),
-            "xai": (
-                f"ROP={rop}: daily demand {vel:.2f} u/day × lead {lead} days "
-                f"+ safety stock {safety_stock} units. "
-                + (f"Stock={stock} (from your file) → {state}" if stock is not None else "No stock data in file.")
-            ),
-        })
+        items.append(_build_inventory_item(
+            sku=sku,
+            product=s["product"],
+            category=s["category"],
+            vel=vel,
+            lead=lead,
+            safety_stock=safety_stock,
+            stock=s["stock"],
+            revenue=s["revenue"],
+            total_sold=s["qty"],
+            avg_rating=round(sum(s["ratings"]) / len(s["ratings"]), 1) if s["ratings"] else None,
+            return_rate=round(s["returns"] / max(s["qty"], 1) * 100, 1) if s["has_returns"] else None,
+        ))
 
     items.sort(key=lambda x: STATUS_ORDER[x["status"]])
     return {
         "items": items,
         "critical_count": sum(1 for i in items if i["status"] == "critical"),
         "stock_data_available": any(i["stock"] is not None for i in items),
+    }
+
+
+def recalculate_inventory(saved_inventory, lead_times=None):
+    """Recalculate ROP, status, and explanations from saved aggregates using updated lead times."""
+    lead_times = lead_times or {}
+    _validate_lead_times(lead_times)
+
+    items = []
+    for item in saved_inventory["items"]:
+        settings = CATEGORY_SETTINGS.get(item["category"], DEFAULT_SETTINGS)
+        lead = lead_times.get(item["category"], settings["lead"])
+        items.append(_build_inventory_item(
+            sku=item["sku"],
+            product=item["product"],
+            category=item["category"],
+            vel=item["velocity"],
+            lead=lead,
+            safety_stock=item["safety_stock"],
+            stock=item["stock"],
+            revenue=item["revenue"],
+            total_sold=item["total_sold"],
+            avg_rating=item["avg_rating"],
+            return_rate=item["return_rate"],
+        ))
+
+    items.sort(key=lambda x: STATUS_ORDER[x["status"]])
+    return {
+        "items": items,
+        "critical_count": sum(1 for i in items if i["status"] == "critical"),
+        "stock_data_available": saved_inventory["stock_data_available"],
     }

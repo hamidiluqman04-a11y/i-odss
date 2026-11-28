@@ -274,3 +274,31 @@ def test_malformed_content_length_does_not_crash(api):
     )
     assert r.status_code == 400
     assert r.json()["error"]["type"] != "server_error"
+
+
+def test_patch_settings_recalculates_saved_results_without_raw_rows(api, dataset_id):
+    r = api.patch(
+        f"/api/datasets/{dataset_id}/settings/",
+        {"margin": 0.5, "lead_times": {"Peripherals": 14}},
+        content_type="application/json",
+    )
+    assert r.status_code == 200
+    body = r.json()
+    assert body["dataset"]["analysis_settings"] == {"margin": 0.5, "lead_times": {"Peripherals": 14}}
+    assert all(i["lead"] == 14 for i in body["inventory"]["items"] if i["category"] == "Peripherals")
+    assert body["bundles"]["margin_assumption"] == 0.5
+    assert body["pricing"]["margin_assumption"] == 0.5
+
+    persisted_inv = api.get(f"/api/datasets/{dataset_id}/inventory/").json()["inventory"]
+    assert all(i["lead"] == 14 for i in persisted_inv["items"] if i["category"] == "Peripherals")
+
+
+@pytest.mark.parametrize("payload", [{"margin": 1.2}, {"lead_times": {"Peripherals": 0}}])
+def test_patch_settings_rejects_invalid_values(api, dataset_id, payload):
+    r = api.patch(
+        f"/api/datasets/{dataset_id}/settings/",
+        payload,
+        content_type="application/json",
+    )
+    assert r.status_code == 400
+    assert r.json()["error"]["type"] == "validation_error"

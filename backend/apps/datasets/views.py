@@ -15,13 +15,15 @@ from rest_framework import status
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from apps.analytics.services.pipeline import run_analysis
-from apps.analytics.services.pricing import simulate_promo_from
+from apps.analytics.services.bundling import recalculate_bundles
+from apps.analytics.services.inventory import recalculate_inventory
+from apps.analytics.services.pipeline import json_safe, run_analysis
+from apps.analytics.services.pricing import DEFAULT_MARGIN, recalculate_pricing, simulate_promo_from
 from config.exceptions import error_response
 
 from .csv_parser import CSVValidationError, parse_csv
 from .models import AnalysisResult, Dataset
-from .serializers import DatasetSerializer, PromoSerializer, UploadSerializer
+from .serializers import DatasetSerializer, PromoSerializer, SettingsUpdateSerializer, UploadSerializer
 
 MAX_WARNINGS_RETURNED = 10
 
@@ -127,3 +129,56 @@ class PromoSimulationView(APIView):
         discount = int(discount) if discount.is_integer() else discount   # "10%", not "10.0%"
         result = simulate_promo_from(sku, inputs[sku], discount, margin)
         return Response({"dataset_id": dataset.id, "simulation": result})
+
+
+class DatasetSettingsView(APIView):
+    """Updates margin / category lead times and recalculates saved aggregates without raw rows."""
+
+    def patch(self, request, pk):
+        dataset = own_dataset(request, pk)
+        form = SettingsUpdateSerializer(data=request.data)
+        form.is_valid(raise_exception=True)
+
+        current = dataset.analysis_settings or {}
+        margin = form.validated_data.get("margin", current.get("margin", DEFAULT_MARGIN))
+        lead_times = form.validated_data.get("lead_times", current.get("lead_times", {}))
+
+        with transaction.atomic():
+            results = {r.kind: r for r in dataset.results.select_for_update()}
+            new_inv = json_safe(recalculate_inventory(results[AnalysisResult.Kind.INVENTORY].data, lead_times))
+            new_bundles = json_safe(recalculate_bundles(results[AnalysisResult.Kind.BUNDLES].data, margin))
+            new_pricing = json_safe(recalculate_pricing(
+                results[AnalysisResult.Kind.PRICING].data,
+                results[AnalysisResult.Kind.PROMO_INPUTS].data,
+                margin,
+            ))
+
+            dash_res = results[AnalysisResult.Kind.DASHBOARD]
+            dash_data = dict(dash_res.data)
+            metrics = dict(dash_data["metrics"])
+            metrics["at_risk"] = new_inv["critical_count"] if new_inv["stock_data_available"] else None
+            dash_data["metrics"] = metrics
+            dash_res.data = json_safe(dash_data)
+
+            results[AnalysisResult.Kind.INVENTORY].data = new_inv
+            results[AnalysisResult.Kind.BUNDLES].data = new_bundles
+            results[AnalysisResult.Kind.PRICING].data = new_pricing
+            AnalysisResult.objects.bulk_update(
+                [
+                    results[AnalysisResult.Kind.INVENTORY],
+                    results[AnalysisResult.Kind.BUNDLES],
+                    results[AnalysisResult.Kind.PRICING],
+                    dash_res,
+                ],
+                ["data"],
+            )
+            dataset.analysis_settings = {"margin": margin, "lead_times": lead_times}
+            dataset.save(update_fields=["analysis_settings"])
+
+        return Response({
+            "dataset": DatasetSerializer(dataset).data,
+            "inventory": new_inv,
+            "bundles": new_bundles,
+            "pricing": new_pricing,
+            "dashboard": dash_res.data,
+        })

@@ -9,7 +9,7 @@ import { useDatasets } from "./useDatasets";
  * arrive after the user switched datasets are ignored.
  */
 export function useResult(kind) {
-  const { current, getCachedResult, loadResult } = useDatasets();
+  const { current, getCachedResult, loadResult, cacheVersion = 0 } = useDatasets();
   const datasetId = current?.id ?? null;
   const cached = datasetId && getCachedResult ? getCachedResult(datasetId, kind) : undefined;
   const [state, setState] = useState(() =>
@@ -41,7 +41,7 @@ export function useResult(kind) {
   useEffect(() => {
     if (datasetId) load(false);
     else setState({ status: "idle", data: null, error: null });
-  }, [datasetId, load]);
+  }, [datasetId, load, cacheVersion]);
 
   const reload = useCallback(() => load(true), [load]);
 

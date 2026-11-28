@@ -38,10 +38,18 @@ const pct = (v) => `${formatNumber(v * 100, 0)}%`;
 export function Pricing({ data, datasetId }) {
   const { money } = useCurrency();
   const [open, setOpen] = useState(null);
+  const [query, setQuery] = useState("");
   const total = data.items.length;
   const advised = data.items.filter((i) => ["test_increase", "test_decrease", "hold"].includes(i.recommendation)).length;
 
   const tests = data.items.filter((i) => i.recommendation === "test_increase" || i.recommendation === "test_decrease");
+  const term = query.trim().toLowerCase();
+  const visible = term
+    ? data.items.filter((i) =>
+        i.product.toLowerCase().includes(term) ||
+        i.sku.toLowerCase().includes(term) ||
+        i.category.toLowerCase().includes(term))
+    : data.items;
 
   return (
     <>
@@ -75,6 +83,15 @@ export function Pricing({ data, datasetId }) {
             <h2>Price advice by product</h2>
             <p className="small secondary">Price sensitivity (PED) −1.5 means: when the price was 1% higher, about 1.5% fewer units were sold.</p>
           </div>
+          <span className="spacer" />
+          <input
+            type="search"
+            className="input search-input"
+            aria-label="Search products"
+            placeholder="Search product or SKU…"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+          />
         </div>
         <div className="table-wrap">
           <table>
@@ -85,7 +102,7 @@ export function Pricing({ data, datasetId }) {
               </tr>
             </thead>
             <tbody>
-              {data.items.map((item) => (
+              {visible.map((item) => (
                 <Fragment key={item.sku}>
                   <tr className={open === item.sku ? "row-open" : undefined}>
                     <td>{item.product}<span className="cell-sub">{item.sku} · {item.category}</span></td>

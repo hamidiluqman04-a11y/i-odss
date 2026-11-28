@@ -174,6 +174,88 @@ def best_baseline(evaluation):
     return min(candidates, key=lambda c: c[1]) if candidates else None
 
 
+def _build_series_and_summary(values, first_day, point, lower, upper, excluded_days=0, gaps=None):
+    complete_weeks = len(values) // 7
+    history = _weekly_totals(values)
+    series = [
+        {"label": f"Wk {i + 1}", "week_start": (first_day + pd.Timedelta(weeks=i)).date().isoformat(),
+         "actual": round(float(v), 1), "forecast": None, "lower": None, "upper": None}
+        for i, v in enumerate(history)
+    ]
+    for i in range(HORIZON_WEEKS):
+        w = complete_weeks + i
+        series.append({
+            "label": f"Wk {w + 1} (F)", "week_start": (first_day + pd.Timedelta(weeks=w)).date().isoformat(),
+            "actual": None, "forecast": round(float(point[i]), 1),
+            "lower": round(float(lower[i]), 1), "upper": round(float(upper[i]), 1),
+        })
+
+    recent_avg = float(history[-4:].mean())
+    forecast_avg = float(point.mean())
+    change = (forecast_avg - recent_avg) / recent_avg * 100 if recent_avg else None
+    trend = (
+        "Unknown" if change is None
+        else "Stable" if abs(change) < STABLE_BAND_PCT
+        else "Upward" if change > 0 else "Downward"
+    )
+    summary = {
+        "n_weeks":             complete_weeks,
+        "excluded_days":       excluded_days,
+        "avg_weekly":          round(float(history.mean()), 1),
+        "recent_avg_weekly":   round(recent_avg, 1),
+        "forecast_avg_weekly": round(forecast_avg, 1),
+        "forecast_change_pct": round(change, 1) if change is not None else None,
+        "trend":               trend,
+        "zero_sales_days":     int((values == 0).sum()),
+        "gaps":                gaps if gaps is not None else [],
+    }
+    return series, summary
+
+
+def forecast_by_sku(rows, top_skus, max_skus=5):
+    """Fast 4-week moving-average forecasts for the top revenue SKUs aligned to the dataset calendar."""
+    if not rows or not top_skus:
+        return []
+    first_day = pd.Timestamp(min(r["date"] for r in rows))
+    last_day = pd.Timestamp(max(r["date"] for r in rows))
+    total_days = (last_day - first_day).days + 1
+    complete_weeks = total_days // 7
+    if complete_weeks < MIN_WEEKS_ANY:
+        return []
+
+    excluded_days = total_days - complete_weeks * 7
+    full_range = pd.date_range(first_day, periods=complete_weeks * 7, freq="D")
+    sku_rows = {}
+    for r in rows:
+        sku_rows.setdefault(r["sku"], []).append(r)
+
+    forecasts = []
+    for item in top_skus[:max_skus]:
+        sku = item["sku"]
+        s_rows = sku_rows.get(sku)
+        if not s_rows:
+            continue
+        units = pd.Series([r["qty"] for r in s_rows], index=pd.to_datetime([r["date"] for r in s_rows]))
+        daily = units.groupby(level=0).sum().reindex(full_range, fill_value=0).astype(float)
+        values = daily.to_numpy()
+        point, lower, upper, _ = _moving_average_forecast(values, with_interval=True)
+        series, summary = _build_series_and_summary(values, first_day, point, lower, upper, excluded_days=excluded_days)
+        forecasts.append({
+            "sku": sku,
+            "name": item["name"],
+            "status": "ok",
+            "model": MOVING_AVERAGE_LABEL,
+            "model_type": "moving_average",
+            "horizon_weeks": HORIZON_WEEKS,
+            "series": series,
+            "evaluation": None,
+            "summary": summary,
+            "notes": [],
+            "plain_explain": _explain(summary, None, lower, upper),
+        })
+    return forecasts
+
+
 # ── Public entry point ────────────────────────────────────────────────────
 
 def forecast_demand(rows, sku=None):
@@ -239,40 +321,9 @@ def forecast_demand(rows, sku=None):
     elif evaluation["mape"] is None:
         notes.append("MAPE cannot be calculated because a test week had zero sales; see MAE instead.")
 
-    history = _weekly_totals(values)
-    first_day = daily.index[0]
-    series = [
-        {"label": f"Wk {i + 1}", "week_start": (first_day + pd.Timedelta(weeks=i)).date().isoformat(),
-         "actual": round(float(v), 1), "forecast": None, "lower": None, "upper": None}
-        for i, v in enumerate(history)
-    ]
-    for i in range(HORIZON_WEEKS):
-        w = complete_weeks + i
-        series.append({
-            "label": f"Wk {w + 1} (F)", "week_start": (first_day + pd.Timedelta(weeks=w)).date().isoformat(),
-            "actual": None, "forecast": round(float(point[i]), 1),
-            "lower": round(float(lower[i]), 1), "upper": round(float(upper[i]), 1),
-        })
-
-    recent_avg = float(history[-4:].mean())
-    forecast_avg = float(point.mean())
-    change = (forecast_avg - recent_avg) / recent_avg * 100 if recent_avg else None
-    trend = (
-        "Unknown" if change is None
-        else "Stable" if abs(change) < STABLE_BAND_PCT
-        else "Upward" if change > 0 else "Downward"
+    series, summary = _build_series_and_summary(
+        values, daily.index[0], point, lower, upper, excluded_days=excluded_days, gaps=gaps
     )
-    summary = {
-        "n_weeks":             complete_weeks,
-        "excluded_days":       excluded_days,
-        "avg_weekly":          round(float(history.mean()), 1),
-        "recent_avg_weekly":   round(recent_avg, 1),
-        "forecast_avg_weekly": round(forecast_avg, 1),
-        "forecast_change_pct": round(change, 1) if change is not None else None,
-        "trend":               trend,
-        "zero_sales_days":     int((values == 0).sum()),
-        "gaps":                gaps,
-    }
     return {
         "status": "ok",
         "model": SARIMA_LABEL if model_type == "sarima" else MOVING_AVERAGE_LABEL,

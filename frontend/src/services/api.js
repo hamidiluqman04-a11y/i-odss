@@ -79,12 +79,14 @@ export const api = {
   logout: () => request("/auth/logout/", { method: "POST" }),
 
   listDatasets: () => request("/datasets/"),
-  uploadDataset: (file, { margin } = {}) => {
+  uploadDataset: (file, { margin, leadTimes } = {}) => {
     const form = new FormData();
     form.append("file", file);
     if (margin !== undefined) form.append("margin", String(margin));
+    if (leadTimes !== undefined) form.append("lead_times", JSON.stringify(leadTimes));
     return request("/datasets/", { method: "POST", form });
   },
+  updateSettings: (id, body) => request(`/datasets/${id}/settings/`, { method: "PATCH", json: body }),
   deleteDataset: (id) => request(`/datasets/${id}/`, { method: "DELETE" }),
   /** kind: "dashboard" | "inventory" | "forecast" | "bundles" | "pricing" */
   getResult: (id, kind) => request(`/datasets/${id}/${kind}/`).then((data) => data[kind]),

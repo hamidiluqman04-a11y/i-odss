@@ -45,3 +45,21 @@ class PromoSerializer(serializers.Serializer):
         if not 0 < value < 1:
             raise serializers.ValidationError("Margin must be between 0 and 1 (e.g. 0.4 for 40%).")
         return value
+
+
+class SettingsUpdateSerializer(serializers.Serializer):
+    margin = serializers.FloatField(required=False)
+    lead_times = serializers.DictField(required=False)
+
+    def validate_margin(self, value):
+        if not 0 < value < 1:
+            raise serializers.ValidationError("Margin must be between 0 and 1 (e.g. 0.4 for 40%).")
+        return value
+
+    def validate_lead_times(self, value):
+        for category, days in value.items():
+            if isinstance(days, bool) or not isinstance(days, int) or not 1 <= days <= 365:
+                raise serializers.ValidationError(
+                    f"Lead time for '{category}' must be a whole number of days between 1 and 365."
+                )
+        return value

@@ -38,6 +38,7 @@ export default function UploadPage() {
   const [marginPct, setMarginPct] = useState("40");
   const [dragging, setDragging] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [loadingSample, setLoadingSample] = useState(null);
   const [error, setError] = useState(null);
   const [result, setResult] = useState(null);
   const [deleting, setDeleting] = useState(null);
@@ -86,6 +87,29 @@ export default function UploadPage() {
     } finally {
       setDeleting(null);
       setPendingDelete(null);
+    }
+  };
+
+  const trySample = async (fileName) => {
+    const margin = Number(marginPct) / 100;
+    if (!(margin > 0 && margin < 1)) {
+      return setError(new ApiError(0, "client_check", "Gross margin must be between 1% and 99%."));
+    }
+    setLoadingSample(fileName);
+    setError(null);
+    setResult(null);
+    try {
+      const res = await fetch(`/samples/${fileName}`);
+      if (!res.ok) throw new ApiError(res.status, "sample_error", `Could not load ${fileName}.`);
+      const blob = await res.blob();
+      const demoFile = new File([blob], fileName, { type: "text/csv" });
+      const response = await api.uploadDataset(demoFile, { margin });
+      added(response.dataset);
+      setResult(response);
+    } catch (err) {
+      setError(err);
+    } finally {
+      setLoadingSample(null);
     }
   };
 
@@ -203,11 +227,19 @@ export default function UploadPage() {
           <span className="demo-tag">Demo data — made up, not real sales</span>
           <ul className="sample-list">
             {SAMPLE_FILES.map((s) => (
-              <li key={s.file}>
+              <li key={s.file} className="sample-item">
                 <a href={`/samples/${s.file}`} download>
                   {s.file}
                   <span>{s.note}</span>
                 </a>
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-small"
+                  disabled={busy || loadingSample !== null}
+                  onClick={() => trySample(s.file)}
+                >
+                  {loadingSample === s.file ? "Loading…" : "Load & analyse"}
+                </button>
               </li>
             ))}
           </ul>

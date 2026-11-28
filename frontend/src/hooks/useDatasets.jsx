@@ -31,6 +31,7 @@ export function DatasetProvider({ children }) {
   const [currentId, setCurrentId] = useState(readStoredId);
   const [status, setStatus] = useState("loading"); // loading | ready | error
   const [error, setError] = useState(null);
+  const [cacheVersion, setCacheVersion] = useState(0);
   const cacheRef = useRef(new Map());
   const inflightRef = useRef(new Map());
 
@@ -103,11 +104,29 @@ export function DatasetProvider({ children }) {
     return promise;
   }, []);
 
+  const updateSettings = useCallback(async (id, body) => {
+    const res = await api.updateSettings(id, body);
+    setDatasets((list) => list.map((d) => (d.id === id ? res.dataset : d)));
+    const existing = cacheRef.current.get(id) ?? {};
+    cacheRef.current.set(id, {
+      ...existing,
+      inventory: res.inventory,
+      bundles: res.bundles,
+      pricing: res.pricing,
+      dashboard: res.dashboard,
+    });
+    setCacheVersion((v) => v + 1);
+    return res;
+  }, []);
+
   const current = datasets.find((d) => d.id === currentId) ?? null;
 
   return (
     <DatasetContext.Provider
-      value={{ datasets, current, status, error, refresh, select, added, remove, getCachedResult, loadResult }}
+      value={{
+        datasets, current, status, error, refresh, select, added, remove,
+        updateSettings, getCachedResult, loadResult, cacheVersion,
+      }}
     >
       {children}
     </DatasetContext.Provider>

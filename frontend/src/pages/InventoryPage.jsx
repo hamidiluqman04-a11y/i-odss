@@ -1,7 +1,10 @@
 import { Fragment, useState } from "react";
 import { Answer, Method } from "../components/Answer";
 import ResultPage from "../components/ResultPage";
+import { ErrorMessage } from "../components/States";
 import { StatusPill, STATUS_LABELS, Tile } from "../components/Tile";
+import { useDatasets } from "../hooks/useDatasets";
+import { ApiError } from "../services/api";
 import { formatNumber } from "../services/format";
 
 export default function InventoryPage() {
@@ -11,18 +14,28 @@ export default function InventoryPage() {
       title="Inventory"
       intro="Which products to reorder, and when. Reorder points come from your daily sales; stock levels come only from your file."
     >
-      {(data) => <Inventory data={data} />}
+      {(data, dataset) => <Inventory data={data} dataset={dataset} />}
     </ResultPage>
   );
 }
 
 const FILTERS = ["all", "critical", "warning", "ok", "unknown"];
 
-export function Inventory({ data }) {
+export function Inventory({ data, dataset }) {
   const [filter, setFilter] = useState("all");
+  const [query, setQuery] = useState("");
   const [open, setOpen] = useState(null);
   const counts = Object.fromEntries(FILTERS.map((f) => [f, f === "all" ? data.items.length : data.items.filter((i) => i.status === f).length]));
-  const visible = data.items.filter((i) => filter === "all" || i.status === filter);
+  const term = query.trim().toLowerCase();
+  const visible = data.items.filter((i) => {
+    if (filter !== "all" && i.status !== filter) return false;
+    if (!term) return true;
+    return (
+      i.product.toLowerCase().includes(term) ||
+      i.sku.toLowerCase().includes(term) ||
+      i.category.toLowerCase().includes(term)
+    );
+  });
 
   const urgent = counts.critical > 0 ? "critical" : counts.warning > 0 ? "warning" : null;
 
@@ -64,6 +77,14 @@ export function Inventory({ data }) {
         <div className="card-header">
           <h2>Reorder points</h2>
           <span className="spacer" />
+          <input
+            type="search"
+            className="input search-input"
+            aria-label="Search products"
+            placeholder="Search product or SKU…"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+          />
           <div className="pill-filters" role="group" aria-label="Filter by status">
             {FILTERS.filter((f) => f === "all" || counts[f] > 0).map((f) => (
               <button key={f} type="button" aria-pressed={filter === f} onClick={() => setFilter(f)}>
@@ -129,6 +150,14 @@ export function Inventory({ data }) {
 
       </section>
 
+      {dataset && (
+        <LeadTimeEditor
+          key={`${dataset.id}-${JSON.stringify(dataset.analysis_settings?.lead_times ?? {})}`}
+          items={data.items}
+          datasetId={dataset.id}
+        />
+      )}
+
       <Method hint="Reorder point = daily demand × lead time + safety stock">
         <p className="small secondary">
           Reorder point = daily sales × supplier lead time + safety stock. Lead times are typical defaults for each
@@ -138,5 +167,85 @@ export function Inventory({ data }) {
         </p>
       </Method>
     </>
+  );
+}
+
+function LeadTimeEditor({ items, datasetId }) {
+  const ctx = useDatasets();
+  const updateSettings = ctx?.updateSettings;
+  const initial = {};
+  for (const item of items) {
+    if (!(item.category in initial)) initial[item.category] = String(item.lead);
+  }
+  const categories = Object.keys(initial).sort();
+  const [draft, setDraft] = useState(initial);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(null);
+  const [saved, setSaved] = useState(false);
+
+  if (!updateSettings || categories.length === 0) return null;
+
+  const submit = async (e) => {
+    e.preventDefault();
+    const leadTimes = {};
+    for (const cat of categories) {
+      const days = Number(draft[cat]);
+      if (!Number.isInteger(days) || days < 1 || days > 365) {
+        setError(new ApiError(0, "client_check", `Lead time for ${cat} must be a whole number of days (1–365).`));
+        return;
+      }
+      leadTimes[cat] = days;
+    }
+    setBusy(true);
+    setError(null);
+    setSaved(false);
+    try {
+      await updateSettings(datasetId, { lead_times: leadTimes });
+      setSaved(true);
+    } catch (err) {
+      setError(err);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <details className="method no-print">
+      <summary>
+        <span>
+          <span className="method-title">Adjust supplier lead times</span>
+          <span className="method-hint">Override default category lead days and recalculate reorder points without re-uploading</span>
+        </span>
+      </summary>
+      <form className="method-body stack" onSubmit={submit} noValidate>
+        <div className="lead-grid">
+          {categories.map((cat) => (
+            <div key={cat} className="field">
+              <label htmlFor={`lead-${cat}`}>{cat} (days)</label>
+              <input
+                id={`lead-${cat}`}
+                className="input input-short"
+                type="number"
+                min="1"
+                max="365"
+                step="1"
+                value={draft[cat]}
+                onChange={(e) => {
+                  setSaved(false);
+                  setDraft((prev) => ({ ...prev, [cat]: e.target.value }));
+                }}
+              />
+            </div>
+          ))}
+        </div>
+        <ErrorMessage error={error} title="Could not update lead times" />
+        <div className="row">
+          <button className="btn btn-primary btn-small" type="submit" disabled={busy}>
+            {busy ? "Recalculating…" : "Save & recalculate"}
+          </button>
+          {saved && <span className="small secondary">Reorder points updated.</span>}
+        </div>
+      </form>
+    </details>
   );
 }

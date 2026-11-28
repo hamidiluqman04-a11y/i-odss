@@ -460,12 +460,15 @@ button, input, select { font: inherit; color: inherit; }
 .privacy-note .icon { --icon-size: 18px; color: var(--ink-deep); margin-top: 1px; }
 .req-list { margin: 0; padding-left: var(--space-lg); display: flex; flex-direction: column; gap: var(--space-sm); }
 .sample-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-sm); }
-.sample-list a {
-  display: flex; flex-direction: column; padding: var(--space-md) var(--space-lg); border-radius: var(--rounded-md);
-  background: var(--canvas-soft); text-decoration: none; min-height: 44px;
+.sample-item {
+  display: flex; align-items: center; gap: var(--space-sm); flex-wrap: wrap;
+  padding: var(--space-md) var(--space-lg); border-radius: var(--rounded-md); background: var(--canvas-soft);
 }
-.sample-list a:hover { background: var(--primary-pale); }
-.sample-list a span { font-size: 14px; font-weight: 400; line-height: 20px; color: var(--body); }
+.sample-item:hover { background: var(--primary-pale); }
+.sample-item a { flex: 1 1 180px; display: flex; flex-direction: column; text-decoration: none; min-width: 0; }
+.sample-item a span { font-size: 14px; font-weight: 400; line-height: 20px; color: var(--body); }
+.search-input { min-height: 36px; padding: var(--space-xs) var(--space-md); font-size: 14px; line-height: 20px; width: min(260px, 100%); }
+.lead-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: var(--space-md); }
 .demo-tag {
   align-self: flex-start; border-radius: var(--rounded-pill); padding: var(--space-xxs) var(--space-sm);
   background: var(--warning); color: var(--warning-content); font-size: 12px; font-weight: 600; line-height: 16px;
@@ -590,4 +593,13 @@ details.tech p {
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition-duration: 0ms !important; animation-duration: 0ms !important; }
   .spinner { animation-duration: 2.5s !important; }
+}
+
+@media print {
+  body { background: var(--canvas); }
+  .sidebar, .topbar, .bottom-nav, .no-print, .toggle, .pill-filters { display: none !important; }
+  .shell { display: block; }
+  .content { max-width: none; padding: 0; gap: var(--space-lg); }
+  .card, .next-card, .answer { break-inside: avoid; border: 1px solid var(--canvas-soft); }
+  .next-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
